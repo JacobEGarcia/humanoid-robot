@@ -1,0 +1,151 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Housekeep · Chore Bot Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+body{margin:0;background:#0d0c0a;font-family:Inter,sans-serif;color:#eee6d4;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+h1{font-family:Fraunces,serif;font-weight:600;font-size:23px;margin:20px 0 2px;letter-spacing:.05em}
+h1 em{font-style:normal;font-weight:300;color:#8ab8a0}
+.sub{font-family:'IBM Plex Mono',monospace;font-size:11px;color:#958c76;margin-bottom:12px}
+#frame{border:1px solid #2c2820;border-radius:10px;padding:10px;background:#14120d;box-shadow:0 12px 50px rgba(0,0,0,.6)}
+.keys{font-family:'IBM Plex Mono',monospace;font-size:11px;color:#958c76;margin-top:12px}
+.keys b{color:#eee6d4;font-weight:500}
+</style></head><body>
+<h1>House<em>keep</em></h1><div class="sub">one tidy robot · one untidy apartment · mind the battery</div>
+<div id="frame"><canvas id="c" width="900" height="580"></canvas></div>
+<div class="keys"><b>WASD</b> walk · walk into an item to pick it up · carry it to the glowing zone · <b>enter</b> start</div>
+<script>
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setSize(900,580);renderer.shadowMap.enabled=true;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x181512);
+const camera=new THREE.PerspectiveCamera(50,900/580,.1,100);
+scene.add(new THREE.AmbientLight(0xfff2e0,.55));
+const lamp=new THREE.DirectionalLight(0xffe8c8,.8);lamp.position.set(5,10,4);lamp.castShadow=true;
+lamp.shadow.mapSize.set(1024,1024);lamp.shadow.camera.left=-14;lamp.shadow.camera.right=14;lamp.shadow.camera.top=14;lamp.shadow.camera.bottom=-14;scene.add(lamp);
+const warm=new THREE.PointLight(0xe8a86a,.6,20);warm.position.set(-6,4,-4);scene.add(warm);
+// room
+const RW=26,RH=18;
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(RW,RH),new THREE.MeshStandardMaterial({color:0x6b5844,roughness:.9}));
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+// plank lines
+for(let i=1;i<13;i++){const l=new THREE.Mesh(new THREE.PlaneGeometry(RW,.05),new THREE.MeshBasicMaterial({color:0x584734}));
+ l.rotation.x=-Math.PI/2;l.position.set(0,.005,-RH/2+i*1.5);scene.add(l);}
+const wallM=new THREE.MeshStandardMaterial({color:0x9a8d78,roughness:.95});
+function wall(w,d,x,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,3,d),wallM);m.position.set(x,1.5,z);m.receiveShadow=true;m.castShadow=true;scene.add(m);}
+wall(RW,.4,0,-RH/2);wall(RW,.4,0,RH/2);wall(.4,RH,-RW/2,0);wall(.4,RH,RW/2,0);
+// rug
+const rug=new THREE.Mesh(new THREE.CircleGeometry(3.4,32),new THREE.MeshStandardMaterial({color:0x7a4a3e,roughness:1}));
+rug.rotation.x=-Math.PI/2;rug.position.set(-4,.01,2);scene.add(rug);
+// furniture
+function box(w,h,d,c,x,z,ry){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:c,roughness:.8}));m.position.set(x,h/2,z);m.rotation.y=ry||0;m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
+box(5,1.1,2,0x5a6a58,-8,-5,.1); // sofa
+box(5.4,.5,2.2,0x4a3a2e,-8,-5.9,.1); // sofa back
+box(3.2,.8,1.8,0x8a6f4d,5,4,-.2); // table
+box(1.6,2.6,.8,0x6a4a3a,10,-6); // shelf
+box(2.2,1.5,.9,0x3d3a45,-11,6); // tv stand
+// dock
+const dock=box(1.6,.25,1.6,0x2e2a24,10,7);
+const dockRing=new THREE.Mesh(new THREE.RingGeometry(.7,.95,24),new THREE.MeshBasicMaterial({color:0x8ab8a0,side:THREE.DoubleSide}));
+dockRing.rotation.x=-Math.PI/2;dockRing.position.set(10,.27,7);scene.add(dockRing);
+// humanoid robot
+const robot=new THREE.Group();scene.add(robot);
+const RM=new THREE.MeshStandardMaterial({color:0xd8d2c2,roughness:.4,metalness:.5});
+const RA=new THREE.MeshStandardMaterial({color:0x8ab8a0,roughness:.5,metalness:.3});
+const RD=new THREE.MeshStandardMaterial({color:0x35322b,roughness:.6,metalness:.4});
+function part(parent,w,h,d,m,x,y,z){const p=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);p.position.set(x,y,z);p.castShadow=true;parent.add(p);return p;}
+const torso=part(robot,1.1,1.3,.62,RM,0,2.35,0);
+part(robot,.7,.5,.1,RA,0,2.5,.33); // chest light panel
+const head=part(robot,.72,.62,.66,RM,0,3.4,0);
+part(robot,.5,.14,.05,RD,0,3.45,.34); // visor
+part(robot,.08,.3,.08,RD,0,3.85,0); // antenna
+const hips=part(robot,.9,.4,.5,RD,0,1.55,0);
+const armL=new THREE.Group();armL.position.set(-.72,2.9,0);robot.add(armL);
+const armR=new THREE.Group();armR.position.set(.72,2.9,0);robot.add(armR);
+part(armL,.28,1.1,.28,RM,0,-.55,0);part(armL,.24,.6,.24,RD,0,-1.3,0);
+part(armR,.28,1.1,.28,RM,0,-.55,0);part(armR,.24,.6,.24,RD,0,-1.3,0);
+const legL=new THREE.Group();legL.position.set(-.3,1.45,0);robot.add(legL);
+const legR=new THREE.Group();legR.position.set(.3,1.45,0);robot.add(legR);
+part(legL,.34,1.3,.34,RM,0,-.65,0);part(legL,.4,.2,.6,RD,0,-1.4,.06);
+part(legR,.34,1.3,.34,RM,0,-.65,0);part(legR,.4,.2,.6,RD,0,-1.4,.06);
+// carry slot (held item floats above hands)
+const hold=new THREE.Group();hold.position.set(0,2.1,.75);robot.add(hold);
+// items and zones
+const ITEMS=[
+ {n:'mug',c:0xc95f4a,geo:()=>new THREE.CylinderGeometry(.22,.18,.4,12),x:-9,z:5},
+ {n:'book',c:0x5f7ac9,geo:()=>new THREE.BoxGeometry(.6,.14,.8),x:6,z:-7},
+ {n:'lamp',c:0xe8c46a,geo:()=>new THREE.ConeGeometry(.3,.5,10),x:-2,z:-7.5},
+ {n:'plant',c:0x7fb069,geo:()=>new THREE.SphereGeometry(.3,10,8),x:11,z:1},
+ {n:'box',c:0xb08a5a,geo:()=>new THREE.BoxGeometry(.45,.45,.45),x:-6,z:-2}];
+const ZONES=[
+ {x:-10.5,z:-7.5,c:0xc95f4a,item:'mug'},
+ {x:11,z:-7.5,c:0x5f7ac9,item:'book'},
+ {x:5,z:7.5,c:0xe8c46a,item:'lamp'},
+ {x:-11.5,z:.5,c:0x7fb069,item:'plant'},
+ {x:1.5,z:-8,c:0xb08a5a,item:'box'}];
+ZONES.forEach(z=>{const ring=new THREE.Mesh(new THREE.RingGeometry(.55,.8,24),new THREE.MeshBasicMaterial({color:z.c,side:THREE.DoubleSide}));
+ ring.rotation.x=-Math.PI/2;ring.position.set(z.x,.02,z.z);scene.add(ring);z.ring=ring;});
+let items=[];
+function resetItems(){items.forEach(i=>scene.remove(i.m));items=[];
+ ITEMS.forEach(d=>{const m=new THREE.Mesh(d.geo(),new THREE.MeshStandardMaterial({color:d.c,roughness:.6}));
+  m.castShadow=true;m.position.set(d.x,.3,d.z);scene.add(m);items.push({d,m,state:'floor'});});}
+resetItems();
+let state='title',frame=0,done=0,battery=100,px=0,pz=6,pa=0,walkT=0,carry=null,mv={x:0,z:0};
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+ if(e.key==='Enter'&&(state!=='play')){state='play';done=0;battery=100;px=0;pz=6;carry=null;resetItems();}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function step(dt){frame++;
+ if(state!=='play')return;
+ let ix=0,iz=0;
+ if(keys['w'])iz-=1;if(keys['s'])iz+=1;if(keys['a'])ix-=1;if(keys['d'])ix+=1;
+ const moving=ix||iz;
+ if(moving){const l=Math.hypot(ix,iz);const ta=Math.atan2(ix/l,iz/l);
+  let da=ta-pa;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+  pa+=da*Math.min(1,dt*10);
+  const sp=3.4;px+=Math.sin(pa)*sp*dt;pz+=Math.cos(pa)*sp*dt;
+  px=Math.max(-RW/2+.8,Math.min(RW/2-.8,px));pz=Math.max(-RH/2+.8,Math.min(RH/2-.8,pz));
+  walkT+=dt;battery-=dt*.9;}
+ else battery-=dt*.12;
+ if(Math.hypot(px-10,pz-7)<1.4)battery=Math.min(100,battery+dt*18);
+ if(battery<=0){state='over';return;}
+ robot.position.set(px,0,pz);robot.rotation.y=pa;
+ const sw=moving?Math.sin(walkT*9)*.55:0;
+ legL.rotation.x=sw;legR.rotation.x=-sw;armL.rotation.x=-sw*.8;armR.rotation.x=sw*.8;
+ robot.position.y=Math.abs(Math.sin(walkT*9))*.06;
+ head.rotation.y=Math.sin(frame*.01)*.2;
+ // pickup
+ if(!carry){const it=items.find(i=>i.state==='floor'&&Math.hypot(px-i.m.position.x,pz-i.m.position.z)<1);
+  if(it){it.state='held';carry=it;}}
+ if(carry){carry.m.position.copy(robot.position).add(new THREE.Vector3(Math.sin(pa)*.75,2.1+Math.sin(frame*.08)*.05,Math.cos(pa)*.75));
+  carry.m.rotation.y=pa;
+  const z=ZONES.find(z=>z.item===carry.d.n&&Math.hypot(px-z.x,pz-z.z)<1.1);
+  if(z){carry.state='done';carry.m.position.set(z.x,.35,z.z);carry=null;done++;
+   if(done>=ITEMS.length)state='win';}}
+ ZONES.forEach((z,i)=>{z.ring.material.opacity=.6+.4*Math.sin(frame*.06+i);z.ring.material.transparent=true;});}
+// HUD
+const hud=document.createElement('canvas'); // 2D overlay via CSS instead: use absolutely positioned div
+function draw(){
+ if(state==='title'){camera.position.set(0,13,17);camera.lookAt(0,1,0);}
+ else{const cd=8,ch=5.5;
+  camera.position.set(px-Math.sin(pa)*cd,ch,pz-Math.cos(pa)*cd);
+  camera.lookAt(px,2,pz);}
+ renderer.render(scene,camera);}
+let last=0;
+function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000,.05)||0;last=t;step(dt);draw();hud2();}
+const H2=document.createElement('div');
+H2.style.cssText='position:absolute;top:12px;left:12px;right:12px;bottom:12px;font-family:"IBM Plex Mono",monospace;font-size:13px;color:#eee6d4;pointer-events:none';
+document.getElementById('frame').style.position='relative';
+document.getElementById('frame').appendChild(H2);
+function hud2(){let s='';
+ if(state==='play'||state==='win'||state==='over'){
+  s+='<div style="background:rgba(13,12,10,.6);padding:6px 10px;border-radius:4px">CHORES '+done+'/5<br>BATTERY '+Math.max(0,Math.round(battery))+'%'+(carry?'<br>CARRYING '+carry.d.n.toUpperCase():'')+'</div>';}
+ if(state==='title')s+='<div style="position:absolute;top:38%;width:100%;text-align:center;background:rgba(13,12,10,.55);padding:26px 0"><span style="font-family:Fraunces,serif;font-weight:300;font-size:44px">Housekeep</span><br><span style="font-size:12px;color:#b0a68c">five things out of place · one robot on battery · enter to start</span></div>';
+ if(state==='win')s+='<div style="position:absolute;top:38%;width:100%;text-align:center;background:rgba(13,12,10,.6);padding:26px 0"><span style="font-family:Fraunces,serif;font-weight:300;font-size:40px">Apartment Tidy</span><br><span style="font-size:12px;color:#b0a68c">battery to spare: '+Math.round(battery)+'% · enter to run it again</span></div>';
+ if(state==='over')s+='<div style="position:absolute;top:38%;width:100%;text-align:center;background:rgba(13,12,10,.65);padding:26px 0"><span style="font-family:Fraunces,serif;font-weight:300;font-size:40px">Battery Flat</span><br><span style="font-size:12px;color:#b0a68c">the green dock recharges · enter to try again</span></div>';
+ H2.innerHTML=s;}
+loop();
+if(location.search.includes('qa=1')){state='play';px=-8;pz=4.2;pa=-1.8;walkT=1.4;battery=76;
+ for(let i=0;i<30;i++)step(1/60);
+ // hold the mug for the shot
+ const it=items[0];it.state='held';carry=it;step(1/60);frame=60;draw();hud2();}
+</script></body></html>
